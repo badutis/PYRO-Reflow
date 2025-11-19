@@ -5,3 +5,4 @@ idf_component_register(
         "driver"
         "u8g2"
         "temperature"
+)

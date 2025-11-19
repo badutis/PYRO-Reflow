@@ -9,6 +9,7 @@ idf_component_register(
         "cooling.c"
         "buzzer.c"
         "encoder.c"
+	"temp_display.c"
         "display.c"
         "ui.c"
         "profile.c"
