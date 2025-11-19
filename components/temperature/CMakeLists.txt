@@ -1,0 +1,10 @@
+idf_component_register(
+    SRCS 
+        "temperature.c" 
+        "thermistor_table.c"
+    INCLUDE_DIRS 
+        "include"
+    REQUIRES 
+        "esp_adc" 
+        "driver"
+)

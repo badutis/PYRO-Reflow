@@ -1,0 +1,27 @@
+# ESP32 Partition Table
+# Name,   Type, SubType, Offset,  Size,    Flags
+# Note: if you have increased the bootloader size, make sure to update the offsets to avoid overlap
+
+nvs,      data, nvs,     0x9000,  0x6000,
+phy_init, data, phy,     0xf000,  0x1000,
+factory,  app,  factory, 0x10000, 0x1E0000,
+storage,  data, fat,     0x1F0000, 0x10000,
+
+# Total: 4MB Flash
+# - NVS: 24 KB (for WiFi, Bluetooth, config storage)
+# - PHY: 4 KB (radio calibration data)
+# - Factory App: 1.875 MB (main firmware)
+# - Storage: 64 KB (for profiles, logs, etc.)
+#
+# To use this partition table:
+# 1. Set in platformio.ini:
+#    board_build.partitions = partitions.csv
+# 2. Build and flash
+#
+# To create OTA partitions (2× app partitions):
+# Uncomment below and comment out 'factory' above:
+#
+# ota_0,    app,  ota_0,   0x10000,  0xF0000,
+# ota_1,    app,  ota_1,   0x100000, 0xF0000,
+# otadata,  data, ota,     0x1F0000, 0x2000,
+# storage,  data, fat,     0x1F2000, 0xE000,

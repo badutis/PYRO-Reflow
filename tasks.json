@@ -1,0 +1,134 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "PlatformIO: Build",
+            "type": "PlatformIO",
+            "task": "Build",
+            "problemMatcher": [
+                "$platformio"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "PlatformIO: Upload",
+            "type": "PlatformIO",
+            "task": "Upload",
+            "problemMatcher": [
+                "$platformio"
+            ]
+        },
+        {
+            "label": "PlatformIO: Clean",
+            "type": "PlatformIO",
+            "task": "Clean",
+            "problemMatcher": [
+                "$platformio"
+            ]
+        },
+        {
+            "label": "PlatformIO: Monitor",
+            "type": "PlatformIO",
+            "task": "Monitor",
+            "problemMatcher": [
+                "$platformio"
+            ],
+            "isBackground": true
+        },
+        {
+            "label": "PlatformIO: Upload and Monitor",
+            "type": "PlatformIO",
+            "task": "Upload and Monitor",
+            "problemMatcher": [
+                "$platformio"
+            ]
+        },
+        {
+            "label": "Build Release",
+            "type": "shell",
+            "command": "pio",
+            "args": [
+                "run",
+                "-e",
+                "release"
+            ],
+            "problemMatcher": [
+                "$platformio"
+            ],
+            "group": "build"
+        },
+        {
+            "label": "Upload Release",
+            "type": "shell",
+            "command": "pio",
+            "args": [
+                "run",
+                "-e",
+                "release",
+                "-t",
+                "upload"
+            ],
+            "problemMatcher": [
+                "$platformio"
+            ]
+        },
+        {
+            "label": "Generate IntelliSense",
+            "type": "shell",
+            "command": "pio",
+            "args": [
+                "run",
+                "-t",
+                "compiledb"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "ESP-IDF: Menuconfig",
+            "type": "shell",
+            "command": "pio",
+            "args": [
+                "run",
+                "-t",
+                "menuconfig"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Full Clean",
+            "type": "shell",
+            "command": "pio",
+            "args": [
+                "run",
+                "-t",
+                "fullclean"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Run Tests",
+            "type": "shell",
+            "command": "pio",
+            "args": [
+                "test",
+                "-e",
+                "test"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "Erase Flash",
+            "type": "shell",
+            "command": "pio",
+            "args": [
+                "run",
+                "-t",
+                "erase"
+            ],
+            "problemMatcher": []
+        }
+    ]
+}
