@@ -41,7 +41,7 @@ esp_err_t display_init(void) {
              REFLOW_I2C_SDA, REFLOW_I2C_SCL, REFLOW_DISPLAY_I2C_ADDR);
     
     // Initialize U8g2 for SSD1306 128x64 I2C
-    u8g2_Setup_ssd1306_i2c_128x64_noname_f(
+    u8g2_Setup_ssd1309_i2c_128x64_noname0_f(
         &u8g2,
         U8G2_R0,  // No rotation
         u8g2_esp32_i2c_byte_cb,

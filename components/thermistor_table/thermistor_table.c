@@ -1,3 +1,5 @@
+#include "reflow_config.h"
+#include "esp_attr.h"
 #include "thermistor_table.h"
 #include "esp_log.h"
 #include <math.h>
@@ -4108,10 +4110,3 @@ uint16_t thermistor_temp_to_adc_approx(float temp) {
     
     return left + THERM_ADC_MIN;
 }
-```
-
-## Atmintis ir Performance:
-
-**Flash usage:**
-```
-2647 floats × 4 bytes = 10,588 bytes (~10.6KB Flash)

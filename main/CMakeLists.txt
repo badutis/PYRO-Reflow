@@ -1,0 +1,20 @@
+idf_component_register(
+    SRCS "main.c"
+    REQUIRES 
+        driver
+        nvs_flash
+        reflow_config
+        ssr
+        temperature
+        thermistor_table
+        display
+        temp_display
+        pid_controller
+        profile
+        safety
+        buzzer
+        cooling
+        encoder
+        led_control
+        ui
+)

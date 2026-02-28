@@ -98,6 +98,41 @@ static const reflow_profile_t BUILTIN_PROFILES[] = {
             {120, 50.0f},
             {180, 25.0f}
         }
+    },
+    {
+        .name = "SAC305 Standard",
+        .slot_count = 7,
+        .cooling_slot = 6,
+        .min_temp_display = 25.0f,
+        .max_temp_display = 250.0f,
+        .done_temp = 30.0f,
+        .pid_params = {.kp = 24.0f, .ki = 0.0f, .kd = 0.0f, .max_integral = 20.0f, .max_output = 1500.0f},
+        .slots = {
+            {90, 150.0f},    // Preheat to 150C (90s)
+            {180, 180.0f},   // Soak start at 180C (180s total)
+            {210, 200.0f},   // Soak end at 200C (210s)
+            {240, 245.0f},   // Reflow peak 245C (240s)
+            {270, 200.0f},   // Cooling start (270s)
+            {300, 150.0f},   // Cool down (300s)
+            {450, 40.0f}     // Safe temperature (450s)
+        }
+    },
+    {
+        .name = "Leaded 63/37",
+        .slot_count = 6,
+        .cooling_slot = 5,
+        .min_temp_display = 25.0f,
+        .max_temp_display = 220.0f,
+        .done_temp = 30.0f,
+        .pid_params = {.kp = 24.0f, .ki = 0.0f, .kd = 0.0f, .max_integral = 20.0f, .max_output = 1500.0f},
+        .slots = {
+            {60, 100.0f},    // Preheat to 100C (60s)
+            {120, 150.0f},   // Soak at 150C (120s)
+            {150, 190.0f},   // Above melting point 183C (150s)
+            {180, 190.0f},   // Hold at 190C (180s)
+            {210, 150.0f},   // Cooling (210s)
+            {300, 40.0f}     // Safe temperature (300s)
+        }
     }
 };
 
@@ -108,6 +143,9 @@ static const reflow_profile_t BUILTIN_PROFILES[] = {
 // ============================================================================
 
 static struct {
+    // Initialization
+    bool initialized;
+    
     // Current execution
     bool active;
     bool complete;
@@ -115,6 +153,7 @@ static struct {
     uint8_t current_profile_id;
     uint8_t plate_count;
     
+    // State tracking
     profile_state_t state;
     uint32_t start_time_ms;
     uint32_t elapsed_seconds;
@@ -122,50 +161,24 @@ static struct {
     float current_setpoint;
     bool cooling_active;
     
-    // Pre-calculated setpoints (per second)
-    float setpoints_per_second[PROFILE_MAX_DURATION];
+    // Active profile data (copy for constant mode)
+    reflow_profile_t active_profile_data;
+    bool is_constant_mode;
+    
+    // Pre-calculated setpoints
+    float *setpoints_per_second;
+    uint16_t setpoint_count;
     uint32_t total_duration;
     
     // Thread safety
     SemaphoreHandle_t mutex;
     
-    bool initialized;
-    
 } profile_ctx = {0};
 
 // Forward declarations
-static void calculate_setpoints(uint8_t profile_id);
 static float interpolate_setpoint(const reflow_profile_t *profile, uint32_t seconds);
-
-// ============================================================================
-// Constant Temperature reÅ¾imas
-// ============================================================================
-
-// Internal profile context
-static struct {
-    bool initialized;
-    bool active;
-    profile_state_t state;
-    
-    // NAUJAS: Active profile data (copy, not const*)
-    reflow_profile_t active_profile_data;
-    
-    uint8_t plate_count;
-    uint32_t start_time_ms;
-    uint32_t elapsed_seconds;
-    uint8_t current_slot;
-    
-    float current_setpoint;
-    float *setpoints_per_second;
-    uint16_t setpoint_count;
-    
-    SemaphoreHandle_t mutex;
-    
-    // Track if this is a constant mode profile
-    bool is_constant_mode;
-    uint8_t current_profile_id;
-    
-} profile_ctx = {0};
+static void free_setpoints(void);
+static esp_err_t calculate_setpoints_internal(void);
 
 // ============================================================================
 // PUBLIC API IMPLEMENTATION
@@ -581,6 +594,18 @@ uint8_t profile_get_plate_count(void) {
     return count;
 }
 
+uint8_t profile_get_current_profile_id(void) {
+    if (!profile_ctx.initialized || !profile_ctx.active) {
+        return PROFILE_ID_NONE;
+    }
+    
+    xSemaphoreTake(profile_ctx.mutex, portMAX_DELAY);
+    uint8_t id = profile_ctx.current_profile_id;
+    xSemaphoreGive(profile_ctx.mutex);
+    
+    return id;
+}
+
 esp_err_t profile_get_status(profile_status_t *status) {
     if (!profile_ctx.initialized || status == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -714,20 +739,6 @@ esp_err_t profile_get_memory_stats(uint32_t *allocated, char *profile_name) {
 // ============================================================================
 // INTERNAL HELPER FUNCTIONS
 // ============================================================================
-
-static void calculate_setpoints(uint8_t profile_id) {
-    const reflow_profile_t *profile = &BUILTIN_PROFILES[profile_id];
-    
-    // Get total duration from last slot
-    profile_ctx.total_duration = profile->slots[profile->slot_count - 1].time_seconds;
-    
-    // Pre-calculate setpoint for every second
-    for (uint32_t sec = 0; sec < profile_ctx.total_duration && sec < PROFILE_MAX_DURATION; sec++) {
-        profile_ctx.setpoints_per_second[sec] = interpolate_setpoint(profile, sec);
-    }
-    
-    ESP_LOGD(TAG, "Calculated %lu setpoints", profile_ctx.total_duration);
-}
 
 static float interpolate_setpoint(const reflow_profile_t *profile, uint32_t seconds) {
     // Find which slot we're in

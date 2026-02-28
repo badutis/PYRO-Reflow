@@ -5,6 +5,8 @@
 #include <stdbool.h>
 #include "esp_err.h"
 #include "driver/gpio.h"
+#include "profile.h"
+#include "cooling.h"
 
 // ============================================================================
 // SAFETY LIMITS & THRESHOLDS

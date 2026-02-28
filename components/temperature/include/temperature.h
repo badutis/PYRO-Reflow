@@ -1,6 +1,8 @@
 #ifndef TEMPERATURE_H
 #define TEMPERATURE_H
 
+#include "driver/gpio.h"
+#include "esp_adc/adc_oneshot.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include "esp_err.h"
@@ -244,33 +246,6 @@ void temp_deinit(void);
 // ============================================================================
 
 /*
-Example 1: Basic initialization and reading
---------------------------------------------
-#include "temperature.h"
-#include "reflow_config.h"
-
-// Define sensors
-temp_sensor_config_t sensors[] = {
-    {
-        .adc_pin = REFLOW_THERMISTOR_FRONT_PIN,
-        .name = "Front",
-        .offset_calibration = 0.0f,
-        .gain_calibration = 1.0f
-    },
-    {
-        .adc_pin = REFLOW_THERMISTOR_REAR_PIN,
-        .name = "Rear",
-        .offset_calibration = 0.0f,
-        .gain_calibration = 1.0f
-    }
-};
-
-// Initialize
-esp_err_t ret = temp_init(sensors, 2);
-if (ret != ESP_OK) {
-    ESP_LOGE(TAG, "Temp init failed!");
-    return;
-}
 
 // Read periodically in a task
 while (1) {
@@ -412,28 +387,7 @@ ESP_LOGI(TAG, "Filtered: %.2f°C, Raw: %.2f°C, ADC: %d",
 // ============================================================================
 
 /*
-ADC1 Pin Selection (ESP32):
-----------------------------
-Recommended (input-only, low noise):
-  - GPIO 36 (ADC1_CH0, SVP) ✅ Best choice
-  - GPIO 39 (ADC1_CH3, SVN) ✅ Best choice
 
-Alternative (can be output, but works):
-  - GPIO 32 (ADC1_CH4)
-  - GPIO 33 (ADC1_CH5)
-  - GPIO 34 (ADC1_CH6) - input-only
-  - GPIO 35 (ADC1_CH7) - input-only
-
-NOT SUPPORTED (ADC2, conflicts with WiFi):
-  - GPIO 0, 2, 4, 12-15, 25-27 ❌
-
-
-Sliding Window Size (REFLOW_TEMP_SAMPLES):
--------------------------------------------
-- Larger window = smoother temperature, slower response
-- Smaller window = faster response, more noise
-- Default: 10 samples
-- Range: 5-20 recommended
 
 Multi-sample Count (REFLOW_TEMP_ADC_SAMPLES):
 ----------------------------------------------

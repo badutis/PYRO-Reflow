@@ -1,7 +1,7 @@
 #ifndef U8G2_ESP32_HAL_H
 #define U8G2_ESP32_HAL_H
 
-#include "u8g2.h"
+#include "csrc/u8g2.h"
 #include "driver/i2c.h"
 #include "driver/gpio.h"
 

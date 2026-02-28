@@ -10,6 +10,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "esp_log.h"
+#include "temperature.h"
 
 static const char *TAG = "TEMP_DISP";
 
@@ -22,7 +23,7 @@ static bool initialized = false;
 
 // Current display state
 static float current_temps[TEMP_DISPLAY_MAX_PLATES] = {0};
-static temp_state_t current_states[TEMP_DISPLAY_MAX_PLATES] = {TEMP_STATE_INIT};
+static temp_sensor_state_t current_states[TEMP_DISPLAY_MAX_PLATES] = {TEMP_STATE_UNINITIALIZED};
 static uint8_t plate_count = TEMP_DISPLAY_MAX_PLATES;
 static float target_temp = 0.0f;
 static char profile_name[TEMP_DISPLAY_PROFILE_LEN] = "None";
@@ -46,17 +47,17 @@ static void format_time(uint32_t seconds, char *buffer, size_t buf_size) {
 /**
  * @brief Get status character for hotplate
  */
-static const char* get_status_char(temp_state_t state, bool error) {
+static const char* get_status_char(temp_sensor_state_t state, bool error) {
     if (error) return "X";  // Error
     
     switch(state) {
         case TEMP_STATE_OK:
             return "OK";  // Temperature OK
         case TEMP_STATE_DISCONNECTED:
-        case TEMP_STATE_SHORT:
-        case TEMP_STATE_INVALID:
+        case TEMP_STATE_SHORT_CIRCUIT:
+        case TEMP_STATE_ERROR:
             return "ER";  // Error
-        case TEMP_STATE_INIT:
+        case TEMP_STATE_UNINITIALIZED:
             return "--";  // Initializing
         default:
             return "??";  // Unknown
@@ -187,7 +188,7 @@ esp_err_t temp_display_init(void) {
     
     // Initialize U8g2 for SSD1306 128x64 I2C
     // Note: I2C bus should already be initialized by primary display
-    u8g2_Setup_ssd1306_i2c_128x64_noname_f(
+    u8g2_Setup_ssd1309_i2c_128x64_noname0_f(
         &u8g2_temp,
         U8G2_R0,  // No rotation
         u8g2_esp32_i2c_byte_cb,
@@ -216,7 +217,7 @@ esp_err_t temp_display_init(void) {
 }
 
 esp_err_t temp_display_update(const float *temps,
-                               const temp_state_t *states,
+                               const temp_sensor_state_t *states,
                                uint8_t count) {
     if (!initialized) {
         return ESP_ERR_INVALID_STATE;
@@ -228,7 +229,7 @@ esp_err_t temp_display_update(const float *temps,
     
     // Update state
     memcpy(current_temps, temps, count * sizeof(float));
-    memcpy(current_states, states, count * sizeof(temp_state_t));
+    memcpy(current_states, states, count * sizeof(temp_sensor_state_t));
     plate_count = count;
     
     // Render display

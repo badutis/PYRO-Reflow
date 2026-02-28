@@ -4,9 +4,14 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "esp_err.h"
+#include "u8g2.h"
 
 // Forward declaration for temp_history
-typedef struct temp_history_t temp_history_t;
+#include "temp_history.h"
+
+// U8g2 fonts
+#define u8g2_font_ncenB08_tr u8g2_font_ncenB08_tr
+#define u8g2_font_6x10_tf u8g2_font_6x10_tf
 
 // ============================================================================
 // DISPLAY API

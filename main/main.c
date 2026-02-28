@@ -76,6 +76,7 @@
 #include "profile.h"
 #include "ui.h"
 #include "display.h"
+#include "temp_display.h"
 #include "buzzer.h"
 #include "safety.h"
 #include "ssr.h"
@@ -145,6 +146,7 @@ static void handle_profile_start(void);
 static void handle_profile_stop(void);
 static void handle_constant_start(void);
 static void handle_constant_stop(void);
+static void emergency_shutdown_callback(safety_error_t error);
 
 // ============================================================================
 // TASK 1: Safety monitor (Core 1, Highest Priority)
@@ -168,7 +170,7 @@ void safety_monitor_task(void *pvParameters) {
     ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
     
     ESP_LOGI(TAG, "Safety monitor task started on core %d", xPortGetCoreID());
-    ESP_LOGI(TAG, "âœ“ Safety task registered with HW Watchdog");
+    ESP_LOGI(TAG, "Safety task registered with HW Watchdog");
     
     while(system_running) {
         // Feed the watchdog - tell TWDT this task is alive
@@ -289,7 +291,7 @@ void pid_control_task(void *pvParameters) {
     ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
     
     ESP_LOGI(TAG, "PID control task started on core %d", xPortGetCoreID());
-    ESP_LOGI(TAG, "âœ“ PID task registered with HW Watchdog");
+    ESP_LOGI(TAG, "PID task registered with HW Watchdog");
     
     while(system_running) {
         // Feed the watchdog
@@ -691,6 +693,24 @@ void temp_display_task(void *pvParameters) {
 }
 
 // ============================================================================
+// EMERGENCY SHUTDOWN CALLBACK
+// ============================================================================
+
+static void emergency_shutdown_callback(safety_error_t error) {
+    ESP_LOGE(TAG, "EMERGENCY CALLBACK TRIGGERED: %s", 
+             safety_error_to_string(error));
+    
+    // Suspend temperature display task immediately
+    if (temp_display_task_handle) {
+        vTaskSuspend(temp_display_task_handle);
+        ESP_LOGW(TAG, "Temperature display task suspended");
+    }
+    
+    // Trigger full system shutdown
+    system_shutdown();
+}
+
+// ============================================================================
 // HELPER FUNCTIONS
 // ============================================================================
 
@@ -712,9 +732,19 @@ static void system_shutdown(void) {
     
     // Emergency alarm
     buzzer_play_pattern(BUZZER_PATTERN_EMERGENCY);
+
+    if (temp_display_task_handle) {
+        vTaskSuspend(temp_display_task_handle);
+    }
+    if (ui_task_handle) {
+        vTaskSuspend(ui_task_handle);
+    }
+    
+    // Show emergency message on main UI
+    ui_show_message("EMERGENCY STOP", 0);
     
     // Flash red LEDs - all plates
-    ESP_LOGE(TAG, " EMERGENCY - FLASHING RED LEDS ");
+    ESP_LOGE(TAG, "EMERGENCY - FLASHING RED LEDS ");
     
     for (int i = 0; i < 10; i++) {
         led_all_off();
@@ -959,7 +989,7 @@ void app_main(void) {
         ESP_LOGE(TAG, "Temperature init failed: %s", esp_err_to_name(ret));
         return;
     }
-    ESP_LOGI(TAG, "âœ“ Temperature system initialized");
+    ESP_LOGI(TAG, "Temperature system initialized");
     
     // 2. SSR driver
     ret = ssr_init();
@@ -967,7 +997,7 @@ void app_main(void) {
         ESP_LOGE(TAG, "SSR init failed: %s", esp_err_to_name(ret));
         return;
     }
-    ESP_LOGI(TAG, "âœ“ SSR driver initialized");
+    ESP_LOGI(TAG, "SSR driver initialized");
     
     // 3. Cooling fan - uses defaults from reflow_config.h
     ret = cooling_init(NULL);  // NULL = use defaults
@@ -975,7 +1005,7 @@ void app_main(void) {
         ESP_LOGE(TAG, "Cooling init failed: %s", esp_err_to_name(ret));
         return;
     }
-    ESP_LOGI(TAG, "âœ“ Cooling fan initialized");
+    ESP_LOGI(TAG, "Cooling fan initialized");
     
     // 4. Buzzer
     ret = buzzer_init(NULL);  // NULL = use defaults
@@ -983,7 +1013,7 @@ void app_main(void) {
         ESP_LOGE(TAG, "Buzzer init failed: %s", esp_err_to_name(ret));
         // Continue anyway - non-critical
     } else {
-        ESP_LOGI(TAG, "âœ“ Buzzer initialized");
+        ESP_LOGI(TAG, "Buzzer initialized");
     }
     
     // 5. LED control
@@ -992,7 +1022,7 @@ void app_main(void) {
         ESP_LOGE(TAG, "LED init failed: %s", esp_err_to_name(ret));
         return;
     }
-    ESP_LOGI(TAG, "âœ“ LED control initialized");
+    ESP_LOGI(TAG, "LED control initialized");
     
     // Show "booting" status during init - all LEDs
     for (int i = 0; i < REFLOW_MAX_PLATES; i++) {
@@ -1005,7 +1035,7 @@ void app_main(void) {
         ESP_LOGE(TAG, "Display init failed: %s", esp_err_to_name(ret));
         return;
     }
-    ESP_LOGI(TAG, "âœ“ Display initialized");
+    ESP_LOGI(TAG, "Display initialized");
     
 
     // 6b. Temperature grid display (secondary OLED)
@@ -1015,7 +1045,7 @@ void app_main(void) {
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "Temperature display init failed - continuing without it");
     } else {
-        ESP_LOGI(TAG, "âœ" Temperature display initialized");
+        ESP_LOGI(TAG, "Temperature display initialized");
     }
 #else
     ESP_LOGI(TAG, "Temperature display disabled in config");
@@ -1026,12 +1056,16 @@ void app_main(void) {
     
     // 7. Safety system
     safety_config_t safety_cfg = SAFETY_CONFIG_DEFAULT();
+    safety_cfg.on_critical = emergency_shutdown_callback;
+    safety_cfg.on_error = NULL;  // Optional: pridėti error callback
+    safety_cfg.sound_alarms = true;
+
     ret = safety_init(&safety_cfg);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Safety init failed: %s", esp_err_to_name(ret));
         return;
     }
-    ESP_LOGI(TAG, "âœ“ Safety system initialized");
+    ESP_LOGI(TAG, " Safety system initialized");
     
     // 8. Profile manager
     ret = profile_init();
@@ -1039,7 +1073,7 @@ void app_main(void) {
         ESP_LOGE(TAG, "Profile init failed: %s", esp_err_to_name(ret));
         return;
     }
-    ESP_LOGI(TAG, "âœ“ Profile manager initialized");
+    ESP_LOGI(TAG, " Profile manager initialized");
     
     // ========================================
     // STEP 2: Create queues and mutexes
@@ -1064,7 +1098,7 @@ void app_main(void) {
         return;
     }
     
-    ESP_LOGI(TAG, "âœ“ Queues and mutexes created");
+    ESP_LOGI(TAG, " Queues and mutexes created");
     
     // ========================================
     // STEP 3: Initialize encoder (after queue!)
@@ -1076,7 +1110,7 @@ void app_main(void) {
         ESP_LOGE(TAG, "Encoder init failed: %s", esp_err_to_name(ret));
         return;
     }
-    ESP_LOGI(TAG, "âœ“ Encoder initialized");
+    ESP_LOGI(TAG, " Encoder initialized");
     
     // Set initial bounds for main menu
     encoder_set_bounds(0, 3);  // 4 menu items (0-3)
@@ -1091,7 +1125,7 @@ void app_main(void) {
         ESP_LOGE(TAG, "UI init failed: %s", esp_err_to_name(ret));
         return;
     }
-    ESP_LOGI(TAG, "âœ“ UI system initialized");
+    ESP_LOGI(TAG, "UI system initialized");
     
     // ========================================
     // STEP 5: Create tasks
@@ -1191,12 +1225,12 @@ void app_main(void) {
             ESP_LOGE(TAG, "Failed to create temperature display task");
             // Continue anyway - non-critical
         } else {
-            ESP_LOGI(TAG, "✓ Temperature display task created");
+            ESP_LOGI(TAG, "Temperature display task created");
         }
     }
 #endif
     
-    ESP_LOGI(TAG, "âœ“ All tasks created successfully");
+    ESP_LOGI(TAG, "All tasks created successfully");
     ESP_LOGI(TAG, "===========================================");
     ESP_LOGI(TAG, "System ready. Free heap: %lu bytes", esp_get_free_heap_size());
     ESP_LOGI(TAG, "===========================================");
@@ -1214,19 +1248,20 @@ void app_main(void) {
         };
         
         ESP_ERROR_CHECK(esp_task_wdt_init(&twdt_config));
-        ESP_LOGI(TAG, "âœ“ Hardware Watchdog active (%d ms timeout)",
+        ESP_LOGI(TAG, "Hardware Watchdog active (%d ms timeout)",
                  REFLOW_HW_WATCHDOG_TIMEOUT_MS);
         
         // Register main task with watchdog
         ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
-        ESP_LOGI(TAG, "âœ“ Main task registered with HW Watchdog");
+        ESP_LOGI(TAG, "Main task registered with HW Watchdog");
         
         ESP_LOGI(TAG, "===========================================");
         ESP_LOGI(TAG, "System ready. Free heap: %lu bytes", esp_get_free_heap_size());
         ESP_LOGI(TAG, "===========================================");
-        ESP_LOGI(TAG, "âš ï¸  SAFETY: Pull-down resistors (10kÎ©) required on SSR pins!");
-        ESP_LOGI(TAG, "âš ï¸  GPIO %d and GPIO %d must have pull-down to GND",
-                 REFLOW_SSR_FRONT_PIN, REFLOW_SSR_REAR_PIN);
+        ESP_LOGI(TAG, "SAFETY: Pull-down resistors (10k) required on SSR pins!");
+        ESP_LOGI(TAG, "SSR pins: HP1=%d, HP2=%d, HP3=%d, HP4=%d, HP5=%d, HP6=%d",
+         REFLOW_SSR_HP1_PIN, REFLOW_SSR_HP2_PIN, REFLOW_SSR_HP3_PIN,
+         REFLOW_SSR_HP4_PIN, REFLOW_SSR_HP5_PIN, REFLOW_SSR_HP6_PIN);
         ESP_LOGI(TAG, "===========================================");
         
     
@@ -1266,7 +1301,7 @@ void app_main(void) {
 
 // **Hardware Safety Requirements:**
 //
-// ### **âš ï¸ KRITIÅ KAI SVARBU - Pull-down rezistoriai:**
+// ### KRITIŠKKAI SVARBU - Pull-down rezistoriai:**
 //
 // SSR Control Pins (PCB schematic):
 //

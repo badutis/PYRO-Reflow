@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "esp_err.h"
+#include "reflow_config.h"
+#include "pid.h" 
 
 // ============================================================================
 // REFLOW PROFILE SYSTEM
@@ -13,18 +15,27 @@
 typedef enum {
     PROFILE_STATE_IDLE = 0,
     PROFILE_STATE_RUNNING,
+    PROFILE_STATE_COOLING,
     PROFILE_STATE_COMPLETE,
+    PROFILE_STATE_ABORTED,
     PROFILE_STATE_ERROR
 } profile_state_t;
 
-// PID parameters for temperature control
+// Po line 36 pridėti:
+#define PROFILE_MAX_DURATION 3600
+
+// Po line 48 pridėti:
 typedef struct {
-    float kp;
-    float ki;
-    float kd;
-    float max_integral;
-    float max_output;
-} pid_params_t;
+    profile_state_t state;
+    uint8_t profile_id;   
+    uint32_t elapsed_seconds;
+    uint32_t total_duration;
+    uint32_t start_time_ms;
+    float current_setpoint;
+    uint8_t current_slot;
+    uint8_t total_slots;
+    bool cooling_active;
+} profile_status_t;
 
 // Profile time slot (segment)
 typedef struct {
@@ -178,6 +189,28 @@ pid_params_t profile_get_pid_params(void);
 uint8_t profile_get_plate_count(void);
 
 /**
+ * @brief Get currently running profile ID
+ *
+ * @return Current profile ID (0-PROFILE_COUNT-1), or PROFILE_ID_NONE if no profile active
+ */
+uint8_t profile_get_current_profile_id(void);
+
+// Profile IDs
+#define PROFILE_ID_LEADFREE  0
+#define PROFILE_ID_LEADED    1
+#define PROFILE_COUNT        2
+#define PROFILE_ID_NONE      0xFF    // No active profile
+
+/**
+ * @brief Get number of available profiles
+ * @return Number of built-in profiles
+ */
+uint8_t profile_get_count(void);
+
+// Get profile status
+esp_err_t profile_get_status(profile_status_t *status);
+
+/**
  * @brief Get profile progress information
  *
  * @param elapsed_sec Output: elapsed time in seconds
@@ -197,6 +230,11 @@ esp_err_t profile_get_progress(uint32_t *elapsed_sec, uint32_t *total_sec,
  * @return ESP_OK on success
  */
 esp_err_t profile_get_temp_limits(float *min_temp, float *max_temp);
+
+/**
+ * @brief Emergency stop - immediate halt
+ */
+void profile_emergency_stop(void);
 
 // ============================================================================
 // BUILT-IN PROFILES

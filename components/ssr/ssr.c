@@ -1,5 +1,5 @@
 #include "ssr.h"
-#include "reflow_config.h"  // âœ… GERAI!
+#include "reflow_config.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "driver/ledc.h"
@@ -10,6 +10,32 @@
 #include <string.h>
 
 static const char *TAG = "SSR";
+
+// ============================================================================
+// SSR HARDWARE CONFIGURATION (6 Hotplates)
+// ============================================================================
+
+static const gpio_num_t SSR_PINS[REFLOW_MAX_PLATES] = {
+    REFLOW_SSR_HP1_PIN,
+    REFLOW_SSR_HP2_PIN,
+    REFLOW_SSR_HP3_PIN,
+    REFLOW_SSR_HP4_PIN,
+    REFLOW_SSR_HP5_PIN,
+    REFLOW_SSR_HP6_PIN
+};
+
+static const uint8_t SSR_PWM_CHANNELS[REFLOW_MAX_PLATES] = {
+    REFLOW_SSR_HP1_PWM_CHANNEL,
+    REFLOW_SSR_HP2_PWM_CHANNEL,
+    REFLOW_SSR_HP3_PWM_CHANNEL,
+    REFLOW_SSR_HP4_PWM_CHANNEL,
+    REFLOW_SSR_HP5_PWM_CHANNEL,
+    REFLOW_SSR_HP6_PWM_CHANNEL
+};
+
+static const char* SSR_NAMES[REFLOW_MAX_PLATES] = {
+    "HP1", "HP2", "HP3", "HP4", "HP5", "HP6"
+};
 
 // ============================================================================
 // INTERNAL STATE
@@ -33,7 +59,7 @@ typedef struct {
 } ssr_context_t;
 
 static struct {
-    ssr_context_t ssrs[REFLOW_MAX_PLATES]  // Support up to 6 SSRs;
+    ssr_context_t ssrs[REFLOW_MAX_PLATES];  // Support up to 6 SSRs
     SemaphoreHandle_t mutex;
     TaskHandle_t ramp_task_handle;
     bool initialized;
@@ -57,16 +83,16 @@ esp_err_t ssr_init(void) {
         return ESP_OK;
     }
     
-    ESP_LOGI(TAG, "Initializing SSR driver...");
+    ESP_LOGI(TAG, "Initializing SSR driver for %d hotplates...", REFLOW_MAX_PLATES);
     
-    // âœ… Sukurti mutex
+    // Create mutex
     ssr_driver.mutex = xSemaphoreCreateMutex();
     if (ssr_driver.mutex == NULL) {
         ESP_LOGE(TAG, "Failed to create mutex");
         return ESP_ERR_NO_MEM;
     }
     
-    // âœ… PWM timer config - naudoja reflow_config.h vertes
+    // PWM timer config
     ledc_timer_config_t timer_conf = {
         .speed_mode = LEDC_LOW_SPEED_MODE,
         .duty_resolution = REFLOW_PWM_RESOLUTION,
@@ -75,55 +101,30 @@ esp_err_t ssr_init(void) {
         .clk_cfg = LEDC_AUTO_CLK
     };
     
-    esp_err_t ret = ledc_timer_config(&timer_conf);  // âœ… PATAISYTA
+    esp_err_t ret = ledc_timer_config(&timer_conf);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "LEDC timer config failed: %s", esp_err_to_name(ret));
         vSemaphoreDelete(ssr_driver.mutex);
         return ret;
     }
     
-    // âœ… Inicializuoti kiekvienÄ… SSR
+    // Initialize each SSR
     for (int i = 0; i < REFLOW_MAX_PLATES; i++) {
         ssr_context_t *ssr = &ssr_driver.ssrs[i];
         
-        // Configure based on ID
-        // NOTE: GPIO pins for HP3-HP6 will be configured in Phase 2
-        if (i == 0) {  // SSR_FRONT / HP1
-            ssr->config.gpio_pin = REFLOW_SSR_FRONT_PIN;
-            ssr->config.pwm_channel = REFLOW_SSR_FRONT_PWM_CHANNEL;
-            ssr->config.name = "HP1";
-        } else if (i == 1) {  // SSR_REAR / HP2
-            ssr->config.gpio_pin = REFLOW_SSR_REAR_PIN;
-            ssr->config.pwm_channel = REFLOW_SSR_REAR_PWM_CHANNEL;
-            ssr->config.name = "HP2";
-        } else if (i == 2) {  // HP3 - Placeholder
-            ssr->config.gpio_pin = GPIO_NUM_16;  // TODO: Phase 2
-            ssr->config.pwm_channel = 2;
-            ssr->config.name = "HP3";
-        } else if (i == 3) {  // HP4 - Placeholder
-            ssr->config.gpio_pin = GPIO_NUM_17;  // TODO: Phase 2
-            ssr->config.pwm_channel = 3;
-            ssr->config.name = "HP4";
-        } else if (i == 4) {  // HP5 - Placeholder
-            ssr->config.gpio_pin = GPIO_NUM_25;  // TODO: Phase 2
-            ssr->config.pwm_channel = 4;
-            ssr->config.name = "HP5";
-        } else if (i == 5) {  // HP6 - Placeholder
-            ssr->config.gpio_pin = GPIO_NUM_26;  // TODO: Phase 2
-            ssr->config.pwm_channel = 5;
-            ssr->config.name = "HP6";
-        }
-        
-        // âœ… Default config values iÅ¡ reflow_config.h
+        // Configure from arrays
+        ssr->config.gpio_pin = SSR_PINS[i];
+        ssr->config.pwm_channel = SSR_PWM_CHANNELS[i];
+        ssr->config.name = SSR_NAMES[i];
         ssr->config.max_output = REFLOW_SSR_MAX_OUTPUT;
         ssr->config.enable_ramping = true;
         ssr->config.ramp_step = REFLOW_SSR_RAMP_STEP;
         
-        // âœ… KonfigÅ«ruoti LEDC kanalÄ…
+        // Configure LEDC channel
         ledc_channel_config_t ledc_channel = {
             .speed_mode = LEDC_LOW_SPEED_MODE,
             .channel = ssr->config.pwm_channel,
-            .timer_sel = REFLOW_PWM_TIMER,  // âœ… PATAISYTA
+            .timer_sel = REFLOW_PWM_TIMER,
             .intr_type = LEDC_INTR_DISABLE,
             .gpio_num = ssr->config.gpio_pin,
             .duty = 0,
@@ -138,7 +139,7 @@ esp_err_t ssr_init(void) {
             return ret;
         }
         
-        // âœ… Inicializuoti bÅ«senÄ…
+        // Initialize state
         ssr->state = SSR_STATE_IDLE;
         ssr->current_output = 0;
         ssr->target_output = 0;
@@ -149,7 +150,7 @@ esp_err_t ssr_init(void) {
         ssr->is_active = false;
         ssr->emergency_stop = false;
         
-        // âœ… UÅ¾tikrinti kad SSR iÅ¡jungtas
+        // Ensure SSR is off
         ssr_write_pwm(i, 0);
         
         ESP_LOGI(TAG, "SSR %d [%s] initialized: GPIO%d, CH%d, Max=%d",
@@ -157,7 +158,7 @@ esp_err_t ssr_init(void) {
                  ssr->config.pwm_channel, ssr->config.max_output);
     }
     
-    // âœ… Sukurti ramping task
+    // Create ramping task
     BaseType_t task_ret = xTaskCreate(
         ssr_ramp_task,
         "ssr_ramp",
@@ -188,30 +189,30 @@ esp_err_t ssr_set_output(ssr_id_t ssr_id, uint16_t output) {
     
     ssr_context_t *ssr = &ssr_driver.ssrs[ssr_id];
     
-    // âœ… Patikrinti emergency stop
+    // Check emergency stop
     if (ssr->emergency_stop) {
         ESP_LOGW(TAG, "SSR %d in emergency stop - rejecting output request", ssr_id);
         xSemaphoreGive(ssr_driver.mutex);
         return ESP_ERR_INVALID_STATE;
     }
     
-    // âœ… Limituoti output pagal max_output
+    // Limit output to max_output
     if (output > ssr->config.max_output) {
         ESP_LOGD(TAG, "SSR %d output %d clamped to max %d",
                  ssr_id, output, ssr->config.max_output);
         output = ssr->config.max_output;
     }
     
-    // âœ… Nustatyti target
+    // Set target
     ssr->target_output = output;
     
-    // âœ… Jei ramping disabled, nedelsiant nustatyti output
+    // If ramping disabled, set output immediately
     if (!ssr->config.enable_ramping) {
         ssr->current_output = output;
         ssr_write_pwm(ssr_id, output);
         ssr->state = (output > 0) ? SSR_STATE_ACTIVE : SSR_STATE_IDLE;
     } else {
-        // Ramping enabled, nustatyti bÅ«senÄ…
+        // Ramping enabled, set state
         if (output > ssr->current_output) {
             ssr->state = SSR_STATE_RAMPING_UP;
         } else if (output < ssr->current_output) {
@@ -232,7 +233,6 @@ esp_err_t ssr_set_output_percent(ssr_id_t ssr_id, float percent) {
     if (percent < 0.0f) percent = 0.0f;
     if (percent > 100.0f) percent = 100.0f;
     
-    // âœ… Naudoti REFLOW_SSR_MAX_OUTPUT iÅ¡ config
     uint16_t output = (uint16_t)((percent / 100.0f) * REFLOW_SSR_MAX_OUTPUT);
     
     return ssr_set_output(ssr_id, output);
@@ -256,7 +256,7 @@ float ssr_get_duty_percent(ssr_id_t ssr_id) {
     }
     
     xSemaphoreTake(ssr_driver.mutex, portMAX_DELAY);
-    // âœ… PATAISYTA
+    
     float percent = (float)ssr_driver.ssrs[ssr_id].current_output / REFLOW_SSR_MAX_OUTPUT * 100.0f;
     xSemaphoreGive(ssr_driver.mutex);
     
@@ -277,8 +277,7 @@ esp_err_t ssr_set_ramping(ssr_id_t ssr_id, bool enable) {
     return ESP_OK;
 }
 
-esp_err_t ssr_set_ramp_params(ssr_id_t ssr_id, uint16_t step_size,
-                               uint32_t interval_ms) {
+esp_err_t ssr_set_ramp_params(ssr_id_t ssr_id, uint16_t step_size, uint32_t interval_ms) {
     if (!ssr_driver.initialized || ssr_id >= REFLOW_MAX_PLATES) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -287,7 +286,7 @@ esp_err_t ssr_set_ramp_params(ssr_id_t ssr_id, uint16_t step_size,
     ssr_driver.ssrs[ssr_id].config.ramp_step = step_size;
     xSemaphoreGive(ssr_driver.mutex);
     
-    ESP_LOGI(TAG, "SSR %d ramp params: step=%d, interval=%lu ms",
+    ESP_LOGI(TAG, "SSR %d ramp params: step=%d, interval=%lums",
              ssr_id, step_size, interval_ms);
     
     return ESP_OK;
@@ -298,8 +297,8 @@ esp_err_t ssr_set_max_output(ssr_id_t ssr_id, uint16_t max_output) {
         return ESP_ERR_INVALID_ARG;
     }
     
-    // âœ… PATAISYTA
     if (max_output > REFLOW_SSR_MAX_OUTPUT) {
+        ESP_LOGW(TAG, "Max output %d exceeds system max %d", max_output, REFLOW_SSR_MAX_OUTPUT);
         max_output = REFLOW_SSR_MAX_OUTPUT;
     }
     
@@ -328,17 +327,16 @@ esp_err_t ssr_force_off(ssr_id_t ssr_id) {
     
     xSemaphoreGive(ssr_driver.mutex);
     
-    ESP_LOGI(TAG, "SSR %d forced OFF", ssr_id);
+    ESP_LOGI(TAG, "SSR %d forced off", ssr_id);
     
     return ESP_OK;
 }
 
 void ssr_emergency_shutdown(void) {
-    // Thread-safe, galima kviesti iÅ¡ bet kurio konteksto
-    ESP_LOGE(TAG, "âš ï¸  EMERGENCY SHUTDOWN - All SSR OFF âš ï¸");
+    ESP_LOGE(TAG, "EMERGENCY SHUTDOWN - Turning off all SSRs");
     
+    // Direct hardware write without mutex (emergency)
     for (int i = 0; i < REFLOW_MAX_PLATES; i++) {
-        // Direct hardware write, bypass mutex (emergency!)
         ledc_set_duty(LEDC_LOW_SPEED_MODE,
                      ssr_driver.ssrs[i].config.pwm_channel, 0);
         ledc_update_duty(LEDC_LOW_SPEED_MODE,
@@ -375,7 +373,6 @@ esp_err_t ssr_get_stats(ssr_id_t ssr_id, ssr_stats_t *stats) {
     stats->state = ssr->state;
     stats->current_output = ssr->current_output;
     stats->target_output = ssr->target_output;
-    // âœ… PATAISYTA
     stats->duty_percent = (float)ssr->current_output / REFLOW_SSR_MAX_OUTPUT * 100.0f;
     stats->total_on_time_ms = ssr->total_on_time_ms;
     stats->cycle_count = ssr->cycle_count;
@@ -458,18 +455,18 @@ void ssr_deinit(void) {
     
     ESP_LOGI(TAG, "Deinitializing SSR driver");
     
-    // IÅ¡jungti visus SSR
+    // Turn off all SSRs
     for (int i = 0; i < REFLOW_MAX_PLATES; i++) {
         ssr_force_off(i);
     }
     
-    // Sustabdyti ramp task
+    // Stop ramp task
     if (ssr_driver.ramp_task_handle) {
         vTaskDelete(ssr_driver.ramp_task_handle);
         ssr_driver.ramp_task_handle = NULL;
     }
     
-    // IÅ¡trinti mutex
+    // Delete mutex
     if (ssr_driver.mutex) {
         vSemaphoreDelete(ssr_driver.mutex);
         ssr_driver.mutex = NULL;
@@ -498,7 +495,7 @@ static void ssr_ramp_task(void *pvParameters) {
             }
             
             if (ssr->state == SSR_STATE_RAMPING_UP) {
-                // Kilti link target
+                // Ramp up to target
                 if (ssr->current_output < ssr->target_output) {
                     uint16_t new_output = ssr->current_output + ssr->config.ramp_step;
                     if (new_output > ssr->target_output) {
@@ -512,7 +509,7 @@ static void ssr_ramp_task(void *pvParameters) {
                     }
                 }
             } else if (ssr->state == SSR_STATE_RAMPING_DOWN) {
-                // Kristi link target
+                // Ramp down to target
                 if (ssr->current_output > ssr->target_output) {
                     int32_t new_output = (int32_t)ssr->current_output - ssr->config.ramp_step;
                     if (new_output < (int32_t)ssr->target_output) {
@@ -536,7 +533,6 @@ static void ssr_ramp_task(void *pvParameters) {
         
         xSemaphoreGive(ssr_driver.mutex);
         
-        // âœ… PATAISYTA - naudoti reflow_config.h vertÄ™
         vTaskDelayUntil(&xLastWakeTime, pdMS_TO_TICKS(REFLOW_SSR_RAMP_INTERVAL_MS));
     }
 }

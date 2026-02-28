@@ -1,10 +1,12 @@
 idf_component_register(
     SRCS 
         "temperature.c" 
-        "thermistor_table.c"
     INCLUDE_DIRS 
         "include"
     REQUIRES 
-        "esp_adc" 
-        "driver"
+        driver
+        esp_adc
+        esp_timer
+        thermistor_table
+        reflow_config
 )

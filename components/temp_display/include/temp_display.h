@@ -62,7 +62,7 @@ esp_err_t temp_display_init(void);
  * @return ESP_OK on success, error code otherwise
  */
 esp_err_t temp_display_update(const float *temps,
-                               const temp_state_t *states,
+                               const temp_sensor_state_t *states,
                                uint8_t count);
 
 /**

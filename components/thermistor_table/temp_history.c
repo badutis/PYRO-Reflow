@@ -1,3 +1,4 @@
+#include "reflow_config.h"
 #include "temp_history.h"
 #include "esp_log.h"
 #include "esp_timer.h"

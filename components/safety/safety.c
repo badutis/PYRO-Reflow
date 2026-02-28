@@ -296,7 +296,6 @@ bool safety_check_ssr_health(const uint16_t *ssr_outputs, uint8_t count,
     
     xSemaphoreTake(safety_ctx.mutex, portMAX_DELAY);
     
-    uint32_t now_ms = esp_timer_get_time() / 1000;
     bool health_ok = true;
     
     for (int i = 0; i < count && i < REFLOW_MAX_PLATES; i++) {
@@ -353,12 +352,12 @@ void safety_emergency_shutdown(void) {
     safety_ctx.emergency_active = true;
     safety_ctx.state = SAFETY_STATE_EMERGENCY_STOP;
     
-    ESP_LOGE(TAG, "âš ï¸  EMERGENCY SHUTDOWN ACTIVATED âš ï¸");
+    ESP_LOGE(TAG, "EMERGENCY SHUTDOWN ACTIVATED");
     
-    // IÅ¡jungti visus SSR NEDELSIANT
+    // Išjungti visus SSR NEDELSIANT
     ssr_emergency_shutdown();
     
-    // Sustabdyti profilÄ¯
+    // Sustabdyti profilį
     profile_emergency_stop();
     
     // Full speed cooling
@@ -502,4 +501,173 @@ const char* safety_error_to_string(safety_error_t error) {
         case SAFETY_ERROR_NONE: return "No error";
         case SAFETY_ERROR_TEMP_OVERHEAT: return "Temperature overheat";
         case SAFETY_ERROR_TEMP_RATE_EXCEED: return "Temperature rate exceeded";
-        case SAFETY_ERROR_SENSOR_FAILURE: return "Sensor fa
+        case SAFETY_ERROR_SENSOR_FAILURE: return "Sensor failure";
+        case SAFETY_ERROR_SENSOR_MISMATCH: return "Sensor mismatch";
+        case SAFETY_ERROR_SENSOR_TIMEOUT: return "Sensor timeout";
+        case SAFETY_ERROR_SSR_FAILURE: return "SSR failure";
+        case SAFETY_ERROR_SSR_STUCK_ON: return "SSR stuck on";
+        case SAFETY_ERROR_COOLING_FAN_FAILURE: return "Cooling fan failure";
+        case SAFETY_ERROR_WATCHDOG_TIMEOUT: return "Watchdog timeout";
+        case SAFETY_ERROR_PROFILE_INVALID: return "Profile invalid";
+        case SAFETY_ERROR_SYSTEM_FAULT: return "System fault";
+        default: return "Unknown error";
+    }
+}
+
+const char* safety_state_to_string(safety_state_t state) {
+    switch(state) {
+        case SAFETY_STATE_UNINITIALIZED: return "Uninitialized";
+        case SAFETY_STATE_OK: return "OK";
+        case SAFETY_STATE_WARNING: return "Warning";
+        case SAFETY_STATE_ERROR: return "Error";
+        case SAFETY_STATE_CRITICAL: return "Critical";
+        case SAFETY_STATE_EMERGENCY_STOP: return "Emergency Stop";
+        case SAFETY_STATE_COOLING_DOWN: return "Cooling Down";
+        case SAFETY_STATE_SAFE: return "Safe";
+        default: return "Unknown";
+    }
+}
+
+void safety_register_ssr_output(uint8_t ssr_id, uint16_t output) {
+    if (!safety_ctx.initialized || ssr_id >= REFLOW_MAX_PLATES) {
+        return;
+    }
+    
+    xSemaphoreTake(safety_ctx.mutex, portMAX_DELAY);
+    safety_ctx.ssr_outputs[ssr_id] = output;
+    xSemaphoreGive(safety_ctx.mutex);
+}
+
+void safety_test_emergency(void) {
+    ESP_LOGW(TAG, "TEST: Triggering emergency shutdown");
+    safety_emergency_shutdown();
+}
+
+void safety_deinit(void) {
+    if (!safety_ctx.initialized) {
+        return;
+    }
+    
+    ESP_LOGI(TAG, "Deinitializing safety system");
+    
+    if (safety_ctx.mutex) {
+        vSemaphoreDelete(safety_ctx.mutex);
+        safety_ctx.mutex = NULL;
+    }
+    
+    safety_ctx.initialized = false;
+}
+
+// ============================================================================
+// INTERNAL HELPER FUNCTIONS
+// ============================================================================
+
+static void trigger_alarm(safety_error_t error, safety_state_t new_state) {
+    safety_ctx.last_error = error;
+    safety_ctx.state = new_state;
+    safety_ctx.error_timestamp_ms = esp_timer_get_time() / 1000;
+    
+    // Update stats
+    if (new_state == SAFETY_STATE_WARNING) {
+        safety_ctx.stats.warning_count++;
+    } else if (new_state == SAFETY_STATE_ERROR) {
+        safety_ctx.stats.error_count++;
+    } else if (new_state == SAFETY_STATE_CRITICAL) {
+        safety_ctx.stats.critical_count++;
+    }
+    
+    safety_ctx.stats.last_error_time_ms = safety_ctx.error_timestamp_ms;
+    safety_ctx.stats.current_state = new_state;
+    safety_ctx.stats.last_error = error;
+    
+    // Log error
+    log_error(error);
+    
+    // Sound alarm
+    if (safety_ctx.config.sound_alarms) {
+        if (new_state == SAFETY_STATE_CRITICAL) {
+            buzzer_pattern(5);  // 5 fast beeps
+        } else if (new_state == SAFETY_STATE_ERROR) {
+            buzzer_pattern(3);  // 3 beeps
+        } else if (new_state == SAFETY_STATE_WARNING) {
+            buzzer_beep(1500, 200);  // Single beep
+        }
+    }
+    
+    // Call callbacks
+    if (new_state == SAFETY_STATE_WARNING && safety_ctx.config.on_warning) {
+        safety_ctx.config.on_warning(error);
+    } else if (new_state == SAFETY_STATE_ERROR && safety_ctx.config.on_error) {
+        safety_ctx.config.on_error(error);
+    } else if (new_state == SAFETY_STATE_CRITICAL && safety_ctx.config.on_critical) {
+        safety_ctx.config.on_critical(error);
+    }
+}
+
+static void buzzer_beep(uint16_t freq_hz, uint32_t duration_ms) {
+    if (safety_ctx.config.buzzer_pin == GPIO_NUM_NC) {
+        return;
+    }
+    
+    // Set frequency
+    ledc_set_freq(LEDC_LOW_SPEED_MODE, LEDC_TIMER_2, freq_hz);
+    
+    // 50% duty cycle
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, safety_ctx.buzzer_channel, 512);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, safety_ctx.buzzer_channel);
+    
+    vTaskDelay(pdMS_TO_TICKS(duration_ms));
+    
+    // Turn off
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, safety_ctx.buzzer_channel, 0);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, safety_ctx.buzzer_channel);
+}
+
+static void buzzer_pattern(uint8_t beep_count) {
+    for (int i = 0; i < beep_count; i++) {
+        buzzer_beep(2000, 100);
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
+
+static float calculate_temp_rate(uint8_t sensor_id) {
+    if (!safety_ctx.temp_history_full || sensor_id >= REFLOW_MAX_PLATES) {
+        return 0.0f;
+    }
+    
+    // Calculate rate over last 10 samples (assume 100ms between samples = 1 second)
+    int oldest_idx = safety_ctx.temp_history_index;
+    int newest_idx = (safety_ctx.temp_history_index + 9) % 10;
+    
+    float temp_old = safety_ctx.temp_history[sensor_id][oldest_idx];
+    float temp_new = safety_ctx.temp_history[sensor_id][newest_idx];
+    
+    float rate = temp_new - temp_old;  // °C/second
+    
+    return rate;
+}
+
+static bool check_sensor_agreement(const float *temps, uint8_t count) {
+    if (count < 2) {
+        return true;  // Can't compare single sensor
+    }
+    
+    // Check if any two sensors differ by more than threshold
+    for (int i = 0; i < count; i++) {
+        for (int j = i + 1; j < count; j++) {
+            float diff = fabs(temps[i] - temps[j]);
+            if (diff > safety_ctx.config.sensor_diff_max) {
+                ESP_LOGW(TAG, "Sensor mismatch: Sensor %d=%.1f°C, Sensor %d=%.1f°C (diff=%.1f°C)",
+                         i, temps[i], j, temps[j], diff);
+                return false;
+            }
+        }
+    }
+    
+    return true;
+}
+
+static void log_error(safety_error_t error) {
+    const char* error_str = safety_error_to_string(error);
+    ESP_LOGE(TAG, "Safety error: %s", error_str);
+}

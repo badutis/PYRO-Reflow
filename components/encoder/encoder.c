@@ -69,9 +69,9 @@ static struct {
 // FORWARD DECLARATIONS
 // ============================================================================
 
-static void IRAM_ATTR encoder_a_isr_handler(void *arg);
-static void IRAM_ATTR encoder_b_isr_handler(void *arg);
-static void IRAM_ATTR button_isr_handler(void *arg);
+static void encoder_a_isr_handler(void *arg);
+static void encoder_b_isr_handler(void *arg);
+static void button_isr_handler(void *arg);
 static void send_event(encoder_event_t event);
 
 // ============================================================================

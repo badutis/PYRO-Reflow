@@ -7,6 +7,8 @@
 #include "esp_adc/adc_cali_scheme.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "driver/gpio.h"
+
 
 #include <string.h>
 #include <math.h>
@@ -95,13 +97,12 @@ esp_err_t temp_init(const temp_sensor_config_t *configs, uint8_t count) {
     
     // ADC calibration (optional, but improves accuracy)
     bool calibration_ok = false;
-    ret = adc_calibration_init(ADC_UNIT_1, ADC_ATTEN_DB_11, &adc_cali_handle);
+    ret = adc_calibration_init(ADC_UNIT_1, ADC_ATTEN_DB_12, &adc_cali_handle);
     if (ret == ESP_OK) {
         calibration_ok = true;
-        ESP_LOGI(TAG, "ADC calibration successful");
-    } else {
-        ESP_LOGW(TAG, "ADC calibration failed, using raw values");
     }
+
+    ESP_LOGI(TAG, "ADC calibration: %s", calibration_ok ? "OK" : "FAILED (using raw)");
     
     // Initialize each sensor
     for (int i = 0; i < count; i++) {
@@ -112,7 +113,7 @@ esp_err_t temp_init(const temp_sensor_config_t *configs, uint8_t count) {
         
         // Convert GPIO to ADC channel
         sensor->adc_channel = gpio_to_adc_channel(sensor->config.adc_pin);
-        if (sensor->adc_channel == ADC_CHANNEL_MAX) {
+        if (sensor->adc_channel == -1) {
             ESP_LOGE(TAG, "Invalid ADC pin: %d", sensor->config.adc_pin);
             temp_deinit();
             return ESP_ERR_INVALID_ARG;
@@ -121,7 +122,7 @@ esp_err_t temp_init(const temp_sensor_config_t *configs, uint8_t count) {
         // Configure ADC channel
         adc_oneshot_chan_cfg_t chan_config = {
             .bitwidth = ADC_BITWIDTH_12,
-            .atten = ADC_ATTEN_DB_11,  // 0-3.3V range
+            .atten = ADC_ATTEN_DB_12,  // 0-3.3V range
         };
         
         ret = adc_oneshot_config_channel(adc1_handle,
@@ -513,7 +514,7 @@ static adc_channel_t gpio_to_adc_channel(gpio_num_t gpio) {
             ESP_LOGE(TAG, "GPIO %d is NOT a valid ADC1 channel!", gpio);
             ESP_LOGE(TAG, "Valid ADC1 GPIOs are: 32-39");
             ESP_LOGE(TAG, "Recommended for analog: 36, 39 (input-only, no noise)");
-            return ADC_CHANNEL_MAX;
+            return -1;
     }
 }
 

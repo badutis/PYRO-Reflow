@@ -1,4 +1,5 @@
 #include "u8g2_esp32_hal.h"
+#include "esp_rom_sys.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -54,10 +55,10 @@ uint8_t u8g2_esp32_gpio_and_delay_cb(u8x8_t *u8x8, uint8_t msg, uint8_t arg_int,
             vTaskDelay(arg_int / portTICK_PERIOD_MS);
             break;
         case U8X8_MSG_DELAY_10MICRO:
-            ets_delay_us(arg_int * 10);
+           esp_rom_delay_us(arg_int * 10);
             break;
         case U8X8_MSG_DELAY_100NANO:
-            ets_delay_us(1);
+            esp_rom_delay_us(1);
             break;
         case U8X8_MSG_GPIO_AND_DELAY_INIT:
             break;

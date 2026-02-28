@@ -5,7 +5,7 @@
 #include <stdbool.h>
 
 // NTC Thermistor parametrai
-#define THERM_TABLE_SIZE 2647      // Pilnas lookup table dydis
+#define THERM_TABLE_SIZE 4095      // Pilnas lookup table dydis
 #define THERM_ADC_MIN 85           // Minimali ADC reikšmė (LOWESTTHERM)
 #define THERM_ADC_MAX 2731         // Maksimali ADC reikšmė (85 + 2646)
 #define THERM_TEMP_MIN 23.0f       // Minimali temperatūra

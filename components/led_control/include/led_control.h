@@ -150,28 +150,5 @@ led_state_t led_get_state(uint8_t plate_id);
  */
 esp_err_t led_test_pattern(uint32_t duration_ms);
 
-// ============================================================================
-// TEMPERATURE THRESHOLDS (override these in reflow_config.h if needed)
-// ============================================================================
-
-#ifndef LED_TEMP_COOL
-#define LED_TEMP_COOL       50.0f       // Below = Blue
-#endif
-
-#ifndef LED_TEMP_WARM
-#define LED_TEMP_WARM       100.0f      // 50-100 = Cyan
-#endif
-
-#ifndef LED_TEMP_HOT
-#define LED_TEMP_HOT        150.0f      // 100-150 = Green
-#endif
-
-#ifndef LED_TEMP_VERY_HOT
-#define LED_TEMP_VERY_HOT   180.0f      // 150-180 = Yellow
-#endif
-
-#ifndef LED_TEMP_CRITICAL
-#define LED_TEMP_CRITICAL   200.0f      // >180 = Red, >200 = Flash
-#endif
 
 #endif // LED_CONTROL_H

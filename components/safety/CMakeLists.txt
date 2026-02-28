@@ -2,6 +2,11 @@ idf_component_register(
     SRCS "safety.c"
     INCLUDE_DIRS "include"
     REQUIRES 
-        "driver"
-        "esp_timer"
+        driver
+        esp_timer
+        reflow_config
+        temperature
+        ssr
+        profile
+        cooling
 )
